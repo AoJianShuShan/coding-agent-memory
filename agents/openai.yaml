@@ -1,0 +1,4 @@
+interface:
+  display_name: "Coding Agent 记忆"
+  short_description: "为项目创建、维护并治理 repo 级长期/永久记忆工作流"
+  default_prompt: "请用 $coding-agent-memory 为当前项目初始化并维护一套 .agent-memory 长期/永久/赛博记忆系统。"
