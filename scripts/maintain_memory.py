@@ -6,7 +6,7 @@ import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from memory_common import LEGACY_SYSTEM_FILES, LONG_TERM_DIRS, load_frontmatter, overwrite, repo_memory_root, timestamp_slug
+from memory_common import LEGACY_SYSTEM_FILES, LONG_TERM_DIRS, append_operation_audit, load_frontmatter, overwrite, repo_memory_root, timestamp_slug
 
 
 def parse_args() -> argparse.Namespace:
@@ -84,10 +84,21 @@ def main() -> int:
     )
 
     print(report)
+    write_paths: list[Path] = []
     if args.write_report:
         report_path = memory_root / "scratch" / f"maintenance-report-{timestamp_slug()}.md"
         overwrite(report_path, report + "\n")
         print(f"[OK] wrote report: {report_path}")
+        write_paths.append(report_path)
+    append_operation_audit(
+        args.repo_root,
+        event_type="maintain",
+        result="success",
+        trigger_reason="maintenance-scan",
+        read_paths=[*LONG_TERM_DIRS, "review-queue"],
+        write_paths=write_paths,
+        metadata={"review_queue_backlog": queue_count, "thick_system_files": len(thick_system)},
+    )
     return 0
 
 

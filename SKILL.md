@@ -20,6 +20,8 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/init_memory.py" \
 
 `init_memory.py` 只允许首次执行一次；如果项目已经初始化过，它会硬失败。
 
+默认会一并创建 `evidence/canary-suite.yaml`，这样后续 `new_episode.py` 可以自动补任务级 canary 记录。
+
 初始化后立刻校验：
 
 ```bash
@@ -47,6 +49,11 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/new_episode.py" \
   --summary "<result-summary>"
 ```
 
+说明：
+
+- 如果项目里已经有 `evidence/canary-suite.yaml`，`new_episode.py` 会默认自动追加一条粗粒度 canary 结果。
+- 如需临时关闭，可显式追加 `--no-auto-canary`。
+
 如果要把高 scope 变更先入队，而不是直接落盘：
 
 ```bash
@@ -66,7 +73,61 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/maintain_memory.py" \
 python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/evaluate_memory.py" \
   --repo-root "<repo-root>" \
   --write-report
+
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/usage_report.py" \
+  --repo-root "<repo-root>" \
+  --write-report
 ```
+
+### 任务级 canary 评测
+
+新项目执行 `init_memory.py` 后，默认已经有一套 canary 场景；旧项目若尚未补齐，可手动初始化一次：
+
+```bash
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/init_canary_suite.py" \
+  --repo-root "<repo-root>"
+```
+
+日常情况下，不需要你手动记字段。只要任务收尾时执行 `new_episode.py`，就会在 suite 存在时自动写入一条粗粒度结果。
+
+如果需要手工覆盖或精确补记，再用：
+
+```bash
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/record_canary_result.py" \
+  --repo-root "<repo-root>" \
+  --scenario-id "resume-after-compact" \
+  --variant "baseline-20260330" \
+  --task-outcome success \
+  --first-correct yes \
+  --recall-miss no \
+  --false-recall no
+```
+
+要比较两个版本时：
+
+```bash
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/canary_report.py" \
+  --repo-root "<repo-root>" \
+  --baseline "baseline-20260330" \
+  --candidate "candidate-20260331" \
+  --write-report
+```
+
+### 每回合显式 `turn-use` mini-resume
+
+如果你希望默认 mini-resume 不再只是约定，而是有可观测记录，优先用：
+
+```bash
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/turn_use.py" \
+  --repo-root "<repo-root>" \
+  --trigger-reason "<current-request>"
+```
+
+说明：
+
+- 这会输出固定 mini-resume：`system/` 三件套、`scratch/active-handoff.md`、`scratch/current-plan.md`、当前 git 工作树摘要。
+- 同时会自动把一次 `turn_use` 事件写进 `evidence/logs/memory-ops-YYYY-MM.jsonl`。
+- 如果本轮还额外读取了 repo 内其他路径，可追加 `--read-path "<repo-relative-path>"` 补记。
 
 ### 手动 `/compact` 三步
 
@@ -162,7 +223,7 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/resume_memory.py" \
 
 当用户要继续 coding 任务、排障、续接旧任务时：
 
-1. 先按 [workflow.md](references/workflow.md) 的 `turn-use` 规则做一轮固定 mini-resume。
+1. 优先运行 `turn_use.py`，把固定 mini-resume 变成可审计事件，而不只是口头约定。
 2. 遇到长线程或工作段切换时，把热状态写进 `scratch/active-handoff.md` 与 `scratch/current-plan.md`。
 3. compact、`/clear` 或明确需要快速恢复摘要时，再显式运行 `resume_memory.py`。
 4. 把 `git status -sb` 视为 mini-resume 的固定现实信号之一。
@@ -175,8 +236,9 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/resume_memory.py" \
 任务结束或一个明确工作单元结束时：
 
 1. 先写 episode。
-2. 再判断是否升级到 `procedural / semantic / decisions`。
-3. 若候选涉及 `system/*.md` 或 `~/.agent-memory/user/*.md`，只允许先写 `review-queue/` 提案。
+2. episode 创建后，默认会在 suite 存在时自动补一条粗粒度 canary 结果。
+3. 再判断是否升级到 `procedural / semantic / decisions`。
+4. 若候选涉及 `system/*.md` 或 `~/.agent-memory/user/*.md`，只允许先写 `review-queue/` 提案。
 
 ### 4. 周期维护阶段
 
@@ -190,9 +252,11 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/resume_memory.py" \
 
 当用户要看这套记忆有没有变好时：
 
-1. 先跑 `evaluate_memory.py` 做第一版结构/卫生评估。
-2. 再结合真实任务结果、回归样例和人工复核补充判断。
-3. 不要把当前脚本输出误当成完整任务效果评估。
+1. 先跑 `usage_report.py`，回答“它最近到底有没有在工作”。
+2. 再跑 `evaluate_memory.py`，看结构/卫生基线和最近 usage signals（使用信号）。
+3. 再用 `canary_report.py` 比较自动收集到的固定任务集结果，必要时混合手工覆盖结果。
+4. 最后再结合真实任务结果、回归样例和人工复核补充判断。
+5. 不要把当前脚本输出误当成完整任务效果评估。
 
 ## 固定边界
 
@@ -210,11 +274,15 @@ python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/resume_memory.py" \
 
 - 需要看目录骨架、frontmatter、文件创建规则时，读取 [schema-and-layout.md](references/schema-and-layout.md)。
 - 需要按节奏执行 `turn-use / close-task / maintain / evaluate` 时，读取 [workflow.md](references/workflow.md)。
+- 需要设计或运行任务级前后对比时，读取 [canary-evaluation.md](references/canary-evaluation.md)。
+- 需要把默认 mini-resume 变成可观测事件时，优先用 `turn_use.py`，不要只靠人工脑内执行。
 - 需要判断自动执行、待审队列、硬停确认边界时，读取 [governance.md](references/governance.md)。
 - 需要判断 skill 升级后项目该直接继续用、先 repair、还是单独 migration 时，读取 [upgrade-and-migration.md](references/upgrade-and-migration.md)。
 - 需要真正落盘项目骨架、episode、proposal 或报告时，优先用 `scripts/`，不要临时手写一套不同格式。
 - 需要在长线程、手动 `/compact`、或 compact 后续接时，优先用 `checkpoint_memory.py` 和 `resume_memory.py`。
 - 需要按用户侧 3 命令工作流执行手动 `/compact` 时，优先用 `prep_compact.py` 和 `after_compact.py`。
+- 需要判断最近一段时间 skill 有没有真实使用、哪些入口最常被调用时，优先用 `usage_report.py`。
+- 需要比较 skill 迭代前后是否真的更好用时，优先看 `new_episode.py` 自动产生的 canary 结果，再用 `canary_report.py` 汇总；只有在自动推断不够准时，才补 `record_canary_result.py`。
 - 需要补齐已初始化项目的缺失骨架时，用 `repair_memory.py`，不要重跑 `init_memory.py`。
 
 ## 不要做的事

@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from memory_common import append_operation_audit
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="为手动 compact 后快速输出标准恢复摘要。")
@@ -32,6 +34,13 @@ def main() -> int:
         str(args.notes_limit),
     ]
     result = subprocess.run(command, check=False)
+    append_operation_audit(
+        args.repo_root,
+        event_type="after_compact",
+        result="success" if result.returncode == 0 else "error",
+        trigger_reason="manual-compact-resume",
+        metadata={"returncode": result.returncode, "notes_limit": args.notes_limit},
+    )
     return result.returncode
 
 

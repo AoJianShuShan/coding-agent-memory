@@ -6,6 +6,9 @@ import argparse
 
 from memory_common import (
     current_year,
+    append_operation_audit,
+    canary_suite_path,
+    default_canary_suite,
     global_user_root,
     init_lock_content,
     memory_init_lock_path,
@@ -16,6 +19,7 @@ from memory_common import (
     repo_root_path,
     repo_memory_root,
     root_init_lock_path,
+    write_yaml,
     ROOT_INIT_LOCK_NAME,
     MEMORY_ROOT_NAME,
     MEMORY_INIT_LOCK_NAME,
@@ -52,11 +56,25 @@ def main() -> int:
     memory_lock = memory_init_lock_path(memory_root)
 
     if repo_lock.exists() or memory_lock.exists():
+        append_operation_audit(
+            repo_root,
+            event_type="init",
+            result="error",
+            trigger_reason="already-initialized",
+            write_paths=[repo_lock, memory_lock],
+        )
         print("[ERROR] 该项目已经初始化过 .agent-memory，禁止再次执行 init。")
         print("        如只是缺文件或缺目录，请改用 repair_memory.py。")
         return 1
 
     if memory_root_has_content(memory_root):
+        append_operation_audit(
+            repo_root,
+            event_type="init",
+            result="error",
+            trigger_reason="dirty-memory-root-without-lock",
+            write_paths=[memory_root],
+        )
         print("[ERROR] 检测到已有 .agent-memory 内容，但缺少初始化锁。")
         print("        这是脏状态，禁止继续 init；请先检查现有内容，再考虑 repair 或从 git 恢复。")
         return 1
@@ -67,6 +85,13 @@ def main() -> int:
     if repo_has_git_history_for_path(repo_root, f"{MEMORY_ROOT_NAME}/{MEMORY_INIT_LOCK_NAME}"):
         history_hits.append(f"{MEMORY_ROOT_NAME}/{MEMORY_INIT_LOCK_NAME}")
     if history_hits:
+        append_operation_audit(
+            repo_root,
+            event_type="init",
+            result="error",
+            trigger_reason="git-history-shows-previous-init",
+            metadata={"history_hits": history_hits},
+        )
         print("[ERROR] git 历史显示该项目曾经初始化过 memory。")
         for item in history_hits:
             print(f"        - {item}")
@@ -83,11 +108,32 @@ def main() -> int:
         ]
     )
 
+    suite_path = canary_suite_path(repo_root)
+    if suite_path.exists():
+        skipped.append(suite_path.relative_to(memory_root).as_posix())
+    else:
+        write_yaml(suite_path, default_canary_suite())
+        created.append(suite_path.relative_to(memory_root).as_posix())
+
     if args.init_global_preferences:
         user_root = global_user_root(args.global_user_root)
         pref_created, pref_skipped = ensure_global_preferences(user_root)
         created.extend(pref_created)
         skipped.extend(pref_skipped)
+
+    append_operation_audit(
+        repo_root,
+        event_type="init",
+        result="success",
+        trigger_reason="bootstrap-memory-root",
+        write_paths=created,
+        metadata={
+            "created_count": len(created),
+            "skipped_count": len(skipped),
+            "init_global_preferences": args.init_global_preferences,
+            "init_canary_suite": True,
+        },
+    )
 
     print(f"[OK] memory root: {memory_root}")
     if created:

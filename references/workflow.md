@@ -20,7 +20,8 @@
 
 1. 运行 `scripts/init_memory.py --repo-root "<repo-root>"`。
 2. 运行 `scripts/validate_memory.py --repo-root "<repo-root>"`。
-3. 只把初始化结果当骨架，不把它当“已经完成的项目知识”。
+3. 默认一并生成 `evidence/canary-suite.yaml`，为后续自动评测准备骨架。
+4. 只把初始化结果当骨架，不把它当“已经完成的项目知识”。
 
 关键约束：
 
@@ -45,6 +46,20 @@
 ## 2. turn-use
 
 这里的 `turn-use` 就是默认 mini-resume。
+
+为了让它不再只是文档约定，推荐直接跑：
+
+```bash
+python3 "$CODEX_HOME/skills/coding-agent-memory/scripts/turn_use.py" \
+  --repo-root "<repo-root>" \
+  --trigger-reason "<current-request>"
+```
+
+这一步会：
+
+- 输出固定 mini-resume
+- 把 `turn_use` 事件写进 `evidence/logs/memory-ops-YYYY-MM.jsonl`
+- 让后续 `usage_report.py` 能回答“最近到底有没有在工作”
 
 每轮执行顺序：
 
@@ -80,6 +95,11 @@
 - 不默认加载全部长期记忆。
 - 不把 `review-queue/` 读进常规上下文。
 - 不在做事过程中大规模改写长期记忆。
+
+可观测性约束：
+
+- 如果本轮只在脑内“按规则读了这些文件”，但没有显式 `turn_use` 事件，就无法回答它最近是否真的在工作。
+- 因此，推荐把 `turn_use.py` 当作默认入口，而不是仅把它留在说明文档里。
 
 ## 3. checkpoint
 
@@ -161,16 +181,17 @@
 在一个明确任务、排障回合、或工作单元结束时执行：
 
 1. 用 `scripts/new_episode.py` 创建一条 episode。
-2. 判断是否满足升级条件：
+2. 如果项目里已有 `evidence/canary-suite.yaml`，`new_episode.py` 默认自动追加一条粗粒度 canary 结果。
+3. 判断是否满足升级条件：
    - 已验证
    - 未来大概率复用
    - 范围清晰
    - 有 `source_refs`
-3. 满足条件时：
+4. 满足条件时：
    - 稳定方法 -> `procedural/`
    - 稳定事实 -> `semantic/`
    - 关键取舍 -> `decisions/`
-4. 若候选涉及 `system/*.md` 或 `~/.agent-memory/user/*.md`：
+5. 若候选涉及 `system/*.md` 或 `~/.agent-memory/user/*.md`：
    - 用 `scripts/propose_change.py` 入 `review-queue/`
    - 只做提案，不直接落盘
 
@@ -223,15 +244,20 @@
 第一版评估分两层：
 
 1. 脚本层：
-   - 用 `scripts/evaluate_memory.py` 看结构、frontmatter、source refs、queue backlog、system thinness
+   - 用 `scripts/usage_report.py` 看最近是否存在可观测操作
+   - 用 `scripts/evaluate_memory.py` 看结构、frontmatter、source refs、queue backlog、system thinness 与最近 usage signals
 2. 任务层：
+   - 新项目默认已有 `canary-suite.yaml`；旧项目缺失时可用 `scripts/init_canary_suite.py` 补齐
+   - 默认依赖 `scripts/new_episode.py` 自动记录粗粒度结果
+   - 自动推断不够准时，再用 `scripts/record_canary_result.py` 手工覆盖
+   - 用 `scripts/canary_report.py` 比较 baseline / candidate
    - 看是否更快定位模块
    - 看是否减少无效试错
    - 看是否减少重复犯错
 
 注意：
 
-- 当前脚本只覆盖“结构/卫生基线”，不替代真实任务 goldens。
+- 当前脚本只覆盖“使用可见性 + 结构/卫生基线”，不替代真实任务 goldens。
 - 如果脚本评估通过，但真实任务表现退化，优先相信真实任务。
 
 ## 9. upgrade-and-migration

@@ -11,6 +11,8 @@
 - `scratch/working-notes.md`
 - `evidence/logs/*`
 - `evidence/diffs/*`
+- `evidence/canary-suite.yaml`
+- `evidence/logs/canary-runs-*`
 - `episodes/YYYY/*.md`
 - repo 内普通 `procedural / semantic / decisions`
 - 周期性轻整理
@@ -101,6 +103,7 @@
 - `source_refs` 覆盖率
 - `review-queue` backlog
 - `system/` 是否过厚
+- 最近是否存在可观测操作，以及 `turn_use / checkpoint / resume / episode` 的基础 usage signals
 
 不覆盖：
 
@@ -109,3 +112,11 @@
 - latency / token 成本的生产级观测
 
 如果要判断“是否真的更好用”，必须结合真实 coding 任务结果。
+
+## canary 评测边界
+
+- `canary-suite.yaml` 只定义评测场景，不参与常规 recall。
+- `canary-runs-*.jsonl` 只记录评测结果，不应被升级成长期真相层。
+- 日常优先依赖 `new_episode.py` 的自动 canary 记录；手工补记只作为纠偏覆盖。
+- `canary-report-*.md` 是阶段性比较快照，不替代真实任务 evidence。
+- 如果 canary 覆盖不足，不要根据一两条局部结果就宣布 skill 变好了。

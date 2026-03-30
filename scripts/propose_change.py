@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from memory_common import repo_memory_root, review_frontmatter, slugify, timestamp_slug, write_if_missing
+from memory_common import append_operation_audit, repo_memory_root, review_frontmatter, slugify, timestamp_slug, write_if_missing
 
 
 def parse_args() -> argparse.Namespace:
@@ -72,8 +72,24 @@ def main() -> int:
     ) + body
 
     if write_if_missing(path, content):
+        append_operation_audit(
+            args.repo_root,
+            event_type="propose_change",
+            result="success",
+            trigger_reason=args.target,
+            write_paths=[path],
+            metadata={"risk_level": risk, "source_refs_count": len(args.source_ref)},
+        )
         print(f"[OK] created proposal: {path}")
         return 0
+    append_operation_audit(
+        args.repo_root,
+        event_type="propose_change",
+        result="error",
+        trigger_reason=args.target,
+        write_paths=[path],
+        metadata={"risk_level": risk, "source_refs_count": len(args.source_ref)},
+    )
     print(f"[ERROR] proposal already exists: {path}")
     return 1
 

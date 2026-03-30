@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from memory_common import iso_timestamp, overwrite, repo_memory_root
+from memory_common import append_operation_audit, iso_timestamp, overwrite, repo_memory_root
 PLACEHOLDERS = {"待补充。", "无。", "checkpoint", "pre-compact", "handoff"}
 
 
@@ -193,6 +193,26 @@ def main() -> int:
         overwrite(current_plan_path, render_current_plan(normalize_items(args.plan_step)))
 
     append_working_notes(working_notes_path, normalize_items(args.note))
+
+    write_paths: list[Path] = [active_handoff_path]
+    if args.clear_plan or args.plan_step is not None:
+        write_paths.append(current_plan_path)
+    if args.note:
+        write_paths.append(working_notes_path)
+
+    append_operation_audit(
+        args.repo_root,
+        event_type="checkpoint",
+        result="success",
+        trigger_reason=args.mode,
+        read_paths=[active_handoff_path],
+        write_paths=write_paths,
+        metadata={
+            "mode": args.mode,
+            "plan_updated": args.clear_plan or args.plan_step is not None,
+            "notes_added": len(normalize_items(args.note)),
+        },
+    )
 
     print(f"[OK] updated checkpoint: {active_handoff_path}")
     if args.clear_plan or args.plan_step is not None:

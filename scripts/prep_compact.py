@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from memory_common import append_operation_audit
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="为手动 compact 前准备一次标准 pre-compact checkpoint。")
@@ -48,6 +50,13 @@ def main() -> int:
             command.extend([option, value])
 
     result = subprocess.run(command, check=False)
+    append_operation_audit(
+        args.repo_root,
+        event_type="prep_compact",
+        result="success" if result.returncode == 0 else "error",
+        trigger_reason="manual-compact-preflight",
+        metadata={"returncode": result.returncode},
+    )
     return result.returncode
 
 

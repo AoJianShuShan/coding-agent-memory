@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 
 from memory_common import (
     FRONTMATTER_REQUIRED_KEYS,
     LEGACY_SYSTEM_FILES,
     LONG_TERM_DIRS,
+    append_operation_audit,
     load_frontmatter,
+    load_operation_events,
     overwrite,
     repo_memory_root,
     timestamp_slug,
@@ -33,6 +36,12 @@ def parse_args() -> argparse.Namespace:
         "--write-report",
         action="store_true",
         help="把报告写入 scratch/evaluation-report-*.md",
+    )
+    parser.add_argument(
+        "--usage-days",
+        type=int,
+        default=30,
+        help="额外汇总最近多少天的 operation audit，默认 30",
     )
     return parser.parse_args()
 
@@ -108,6 +117,20 @@ def main() -> int:
     else:
         queue_message = "review queue backlog 偏高，治理节奏落后于写入节奏。"
 
+    usage_events = load_operation_events(args.repo_root, days=args.usage_days)
+    usage_counts = Counter(str(item.get("event_type", "")).strip() or "(unknown)" for item in usage_events)
+    canary_count = usage_counts.get("canary_auto_record", 0) + usage_counts.get("canary_record", 0)
+    if not usage_events:
+        usage_message = f"近 {args.usage_days} 天没有任何可观测操作，skill 实际使用不可见。"
+    elif usage_counts.get("turn_use", 0) == 0:
+        usage_message = f"近 {args.usage_days} 天存在离散操作，但默认 mini-resume 还没有显式进入审计链路。"
+    elif usage_counts.get("new_episode", 0) == 0 and (usage_counts.get("checkpoint", 0) > 0 or usage_counts.get("resume", 0) > 0):
+        usage_message = f"近 {args.usage_days} 天运行热态已有使用，但长期沉淀仍偏弱。"
+    elif usage_counts.get("new_episode", 0) > 0 and canary_count == 0:
+        usage_message = f"近 {args.usage_days} 天已有任务收尾，但还没有任务级 canary 记录，暂时难比较版本前后优劣。"
+    else:
+        usage_message = f"近 {args.usage_days} 天 usage signals 可见，下一步应结合任务级 canaries 判断是否真的更好用。"
+
     report = "\n".join(
         [
             "# Evaluation Report",
@@ -122,12 +145,19 @@ def main() -> int:
             f"- thin_system_files: {thin_system_ok}/{thin_system_total or 1}",
             f"- stale_entries: {stale_count}",
             f"- review_queue_backlog: {queue_count}",
+            f"- operation_events_{args.usage_days}d: {len(usage_events)}",
+            f"- turn_use_{args.usage_days}d: {usage_counts.get('turn_use', 0)}",
+            f"- checkpoint_{args.usage_days}d: {usage_counts.get('checkpoint', 0)}",
+            f"- resume_{args.usage_days}d: {usage_counts.get('resume', 0)}",
+            f"- new_episode_{args.usage_days}d: {usage_counts.get('new_episode', 0)}",
+            f"- canary_records_{args.usage_days}d: {canary_count}",
             "",
             "## Interpretation",
             f"- {frontmatter_message}",
             f"- {source_refs_message}",
             f"- {thin_system_message}",
             f"- {queue_message}",
+            f"- {usage_message}",
             "",
             "## Next Step",
             "- 将脚本结果与真实 coding 任务表现一起看。",
@@ -137,10 +167,25 @@ def main() -> int:
     )
 
     print(report)
+    write_paths = []
     if args.write_report:
         report_path = memory_root / "scratch" / f"evaluation-report-{timestamp_slug()}.md"
         overwrite(report_path, report + "\n")
         print(f"[OK] wrote report: {report_path}")
+        write_paths.append(report_path)
+    append_operation_audit(
+        args.repo_root,
+        event_type="evaluate",
+        result="success",
+        trigger_reason="evaluation-scan",
+        read_paths=[*LONG_TERM_DIRS, "review-queue", "evidence/logs"],
+        write_paths=write_paths,
+        metadata={
+            "usage_days": args.usage_days,
+            "operation_events": len(usage_events),
+            "turn_use_events": usage_counts.get("turn_use", 0),
+        },
+    )
     return 0
 
 

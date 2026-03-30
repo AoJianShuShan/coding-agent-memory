@@ -53,6 +53,9 @@
 - `decisions/`：关键取舍与理由。
 - `episodes/`：任务经历与教训。
 - `evidence/`：日志、diff、链接等原始证据。
+- `evidence/logs/memory-ops-YYYY-MM.jsonl`：skill 使用审计事件，不参与长期 recall，只服务可观测性与评估。
+- `evidence/canary-suite.yaml`：固定任务级 canary 场景定义，默认在 init / repair 时补齐。
+- `evidence/logs/canary-runs-YYYY-MM.jsonl`：每次 canary 结果记录，可来自自动记录或手工覆盖。
 - `scratch/`：运行热态层，承接 checkpoint / resume，不当长期真相层。
 - `review-queue/`：提案缓冲层，不当 recall 来源。
 
@@ -91,6 +94,15 @@ source_refs:
   - init 时必须创建；计划明确或变化时重写
 - `evidence/logs/*`
   - 关键错误、关键日志出现时立即创建
+  - `turn_use / checkpoint / resume / evaluate / maintain` 等脚本的审计事件也落这里
+- `evidence/canary-suite.yaml`
+  - 新项目 init 时默认创建
+  - 已初始化旧项目可用 `repair_memory.py` 或 `init_canary_suite.py` 补齐
+  - 用来固定任务级评测场景，不当 recall 内容
+- `evidence/logs/canary-runs-*.jsonl`
+  - 执行 `new_episode.py` 且 suite 存在时，会默认自动创建
+  - 显式执行 `record_canary_result.py` 时也会创建
+  - 用来记录前后版本任务结果，不当长期真相层
 - `evidence/diffs/*`
   - 关键 diff / patch 需要保留时立即创建
 - `episodes/YYYY/*.md`
@@ -124,6 +136,12 @@ source_refs:
 - `scratch/working-notes.md`
   - 允许追加临时记录
   - 会话后可丢弃，不当长期依据
+- `scratch/usage-report-*.md`
+  - 只有显式执行 `usage_report.py --write-report` 时才创建
+  - 只做阶段性评估快照，不当长期真相层
+- `scratch/canary-report-*.md`
+  - 只有显式执行 `canary_report.py --write-report` 时才创建
+  - 只做阶段性任务级评测快照，不当长期真相层
 
 ## 二次初始化防线
 

@@ -6,7 +6,7 @@ import argparse
 import subprocess
 from pathlib import Path
 
-from memory_common import repo_memory_root, repo_root_path
+from memory_common import append_operation_audit, repo_memory_root, repo_root_path
 
 PLACEHOLDERS = {"待补充。", "无。", "checkpoint", "pre-compact", "handoff"}
 
@@ -132,6 +132,22 @@ def main() -> int:
     print("2. 再看 Current Plan 与 Recent Notes。")
     print("3. 再对照 Git Status / Git Diff Stat。")
     print("4. 最后打开 Evidence 里提到的原始材料。")
+    append_operation_audit(
+        repo_root,
+        event_type="resume",
+        result="success",
+        trigger_reason="explicit-resume",
+        read_paths=[
+            memory_root / "scratch" / "active-handoff.md",
+            memory_root / "scratch" / "current-plan.md",
+            memory_root / "scratch" / "working-notes.md",
+        ],
+        metadata={
+            "notes_limit": args.notes_limit,
+            "git_status_available": git_status_ok,
+            "git_diff_available": diff_ok,
+        },
+    )
     return 0
 
 

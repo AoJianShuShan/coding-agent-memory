@@ -13,6 +13,8 @@ from memory_common import (
     ROOT_INIT_LOCK_NAME,
     SCRATCH_FILES,
     SYSTEM_FILES,
+    append_operation_audit,
+    canary_suite_path,
     load_frontmatter,
     memory_init_lock_path,
     repo_has_git_history_for_path,
@@ -66,6 +68,10 @@ def main() -> int:
         if not (memory_root / relative_file).exists():
             errors.append(f"缺少文件: {relative_file}")
 
+    suite_path = canary_suite_path(repo_root)
+    if not suite_path.exists():
+        warnings.append("缺少 evidence/canary-suite.yaml；旧项目可用 repair_memory.py 或 init_canary_suite.py 补齐自动评测骨架。")
+
     if (memory_root / "user" / "profile.md").exists():
         errors.append("发现不再推荐的 repo-local user/profile.md")
 
@@ -102,10 +108,26 @@ def main() -> int:
         for item in warnings:
             print(f"  - {item}")
     if errors:
+        append_operation_audit(
+            repo_root,
+            event_type="validate",
+            result="error",
+            trigger_reason="schema-check",
+            read_paths=[repo_lock, memory_lock, *SYSTEM_FILES, *SCRATCH_FILES, "evidence/links.md", suite_path, *REQUIRED_DIRS],
+            metadata={"warnings_count": len(warnings), "errors_count": len(errors)},
+        )
         print("[ERRORS]")
         for item in errors:
             print(f"  - {item}")
         return 1
+    append_operation_audit(
+        repo_root,
+        event_type="validate",
+        result="success",
+        trigger_reason="schema-check",
+        read_paths=[repo_lock, memory_lock, *SYSTEM_FILES, *SCRATCH_FILES, "evidence/links.md", suite_path, *REQUIRED_DIRS],
+        metadata={"warnings_count": len(warnings), "errors_count": 0},
+    )
     print("[OK] validation passed")
     return 0
 

@@ -6,6 +6,9 @@ import argparse
 
 from memory_common import (
     current_year,
+    append_operation_audit,
+    canary_suite_path,
+    default_canary_suite,
     ensure_global_preferences,
     global_user_root,
     init_lock_content,
@@ -15,6 +18,7 @@ from memory_common import (
     repo_root_path,
     repo_memory_root,
     root_init_lock_path,
+    write_yaml,
 )
 
 
@@ -47,11 +51,24 @@ def main() -> int:
     memory_lock = memory_init_lock_path(memory_root)
 
     if not repo_lock.exists() and not memory_lock.exists():
+        append_operation_audit(
+            repo_root,
+            event_type="repair",
+            result="error",
+            trigger_reason="missing-both-init-locks",
+        )
         print("[ERROR] 未检测到初始化锁，不能执行 repair。")
         print("        新项目请先执行 init；旧项目若锁丢失，请先从 git 恢复锁文件。")
         return 1
 
     created, skipped = populate_memory_skeleton(memory_root, args.year)
+
+    suite_path = canary_suite_path(repo_root)
+    if suite_path.exists():
+        skipped.append(suite_path.relative_to(memory_root).as_posix())
+    else:
+        write_yaml(suite_path, default_canary_suite())
+        created.append(suite_path.relative_to(memory_root).as_posix())
 
     if not repo_lock.exists():
         overwrite(repo_lock, init_lock_content(repo_root=repo_root, memory_root=memory_root, layer="repo-root"))
@@ -70,6 +87,20 @@ def main() -> int:
         pref_created, pref_skipped = ensure_global_preferences(user_root)
         created.extend(pref_created)
         skipped.extend(pref_skipped)
+
+    append_operation_audit(
+        repo_root,
+        event_type="repair",
+        result="success",
+        trigger_reason="repair-missing-skeleton",
+        write_paths=created,
+        metadata={
+            "created_count": len(created),
+            "skipped_count": len(skipped),
+            "init_global_preferences": args.init_global_preferences,
+            "init_canary_suite": True,
+        },
+    )
 
     print(f"[OK] repaired memory root: {memory_root}")
     if created:
